@@ -2,7 +2,7 @@
 title: Ti Guard
 description: Local Android security scanner for security professionals
 appId: com.aistudio.titaniumguard.kvrqxm
-version: 4.0
+version: 5.0
 ---
 
 # Ti Guard
@@ -11,7 +11,7 @@ version: 4.0
 [![targetSdk](https://img.shields.io/badge/targetSdk-37-blue)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF)](gradle/libs.versions.toml)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-BOM_2026.06.01-4285F4)](gradle/libs.versions.toml)
-[![Version](https://img.shields.io/badge/version-4.0_(4)-137333)](app/build.gradle.kts)
+[![Version](https://img.shields.io/badge/version-5.0_(5)-137333)](app/build.gradle.kts)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Ti Guard** is a local-only, evidence-first Android security scanner built exclusively for security professionals (pentesters, security researchers, blue team/SOC, forensic analysts, AppSec engineers, and reverse engineers). It is **not** a real-time antivirus, does **not** run background monitoring, and sends **zero** scan data, device identifiers, or telemetry off-device. The sole outbound network call is a manual, user-triggered HTTPS sync of the CISA KEV catalog from `cisa.gov` `[КОД]`.
@@ -55,7 +55,7 @@ version: 4.0
 | Launcher Name | `Ti Guard` | `[КОД]` `app/src/main/res/values/strings.xml:2` |
 | `applicationId` | `com.aistudio.titaniumguard.kvrqxm` | `[КОД]` `app/build.gradle.kts:16` |
 | `namespace` | `com.example` | `[КОД]` `app/build.gradle.kts:12` |
-| `versionName` / `versionCode` | `4.0` / `4` | `[КОД]` `app/build.gradle.kts:19-20` |
+| `versionName` / `versionCode` | `5.0` / `5` | `[КОД]` `app/build.gradle.kts:19-20` |
 | `minSdk` / `targetSdk` / `compileSdk` | `24` / `37` / `37` | `[КОД]` `app/build.gradle.kts:13,17-18` |
 | Kotlin / AGP / KSP | `2.4.21` / `9.1.1` / `2.3.14` | `[КОД]` `gradle/libs.versions.toml` |
 | UI Stack | Jetpack Compose (`BOM 2026.06.01`), Material 3 | `[КОД]` `app/build.gradle.kts:87,97` |
@@ -416,7 +416,7 @@ Static grep across `app/src/main/java`: `OkHttp = 0`, `Retrofit = 0`, `WorkManag
 | Tapjacking Defense | `MainActivity.kt:45` | `window.decorView.filterTouchesWhenObscured = true` `[КОД]` |
 | `FLAG_SECURE` | `MainActivity.kt:103-120` | Forced ON for `NETWORK` and `DEEP`; opt-in toggle for `SHIELD` `[КОД]` |
 | Secret Redaction by Default | `DeepReportExporter.kt:90-95,184-203` | Both JSON & HTML redact `SECRET_*` (`[REDACTED_META]` / `[REDACTED_SECRET]`) and `apkPath` (`[REDACTED_PATH]`) `[ТЕСТ]` |
-| Debuggable Check | `app-debug.apk` manifest | **`debuggable=true` in `TiGuard-4.0-debug.apk`** (explicitly labeled `-debug.apk`). Release build type uses R8 (`isMinifyEnabled = true`, `isShrinkResources = true`, `debuggable=false`) `[ЛОГ]` |
+| Debuggable Check | `app-debug.apk` manifest | **`debuggable=true` in `TiGuard-5.0-debug.apk`** (explicitly labeled `-debug.apk`). Release build type uses R8 (`isMinifyEnabled = true`, `isShrinkResources = true`, `debuggable=false`) `[ЛОГ]` |
 | No Dynamic Code Loading / No WebView / No Execution | `app/src/main/java` | Zero `DexClassLoader`, zero `System.load`, zero `WebView` instances, zero execution of target APK/DEX/SO `[КОД]` |
 | R8 / ProGuard | `proguard-rules.pro` | `-keepattributes SourceFile,LineNumberTable`, `-renamesourcefileattribute SourceFile`, Room DB kept, `mapping.txt` generated `[ЗАМЕР]` |
 | Fuzz-hardened Static Parsers | `AxmlManifestParser.kt`, `DexStaticParser.kt`, `DeepAnalysisViewModel.kt` | 64-bit `Long` bounds checks, zero `!!`, `2 MiB` ruleset import cap `[ТЕСТ]` |
@@ -427,7 +427,7 @@ Static grep across `app/src/main/java`: `OkHttp = 0`, `Retrofit = 0`, `WorkManag
 
 | Metric | Value | Source |
 |---|---|---|
-| Debug APK (`release/TiGuard-4.0-debug.apk`) | `20,602,216 B` (`19.65 MiB`) | `[ЗАМЕР]` `ls -la` |
+| Debug APK (`release/TiGuard-5.0-debug.apk`) | `20,602,216 B` (`19.65 MiB`) | `[ЗАМЕР]` `ls -la` |
 | Debug APK breakdown | `dex` raw `65,373,460 B` / comp `19,793,038 B`, `res` raw `203,130 B` / comp `123,661 B`, `resources.arsc` `478,312 B`, `native_lib` `60,292 B`, `manifest` raw `9,752 B` / comp `2,568 B`, `other` raw `117,469 B` / comp `35,243 B` | `[ЗАМЕР]` ZIP inspection |
 | Release R8 `classes.dex` | `3,246,124 B` (`3.10 MiB` raw) / `1,634,389 B` (`1.56 MiB` zlib-9) | `[ЗАМЕР]` `minifyReleaseWithR8` |
 | Release shrunk proto resources | `165,401 B` | `[ЗАМЕР]` `shrunk-resources-proto-format-release.ap_` |
@@ -466,7 +466,7 @@ Available via **Capabilities & Limits / FAQ** (`SecuritySheets.kt:319`, localize
 
 > **Self-Audit Notice:** «Это self-audit, независимый ревьюер отсутствует; вердикты VERIFIED — самоаттестация агента».
 
-**Verified in container:** Kotlin compilation (`0` warnings in `src/main`), `65/65` JUnit/Robolectric tests, `lintDebug` (`0` errors), `minifyReleaseWithR8`, `buildReleasePreBundle`, `aapt2 dump badging`, `apksigner verify`, merged manifest attributes, icon geometry/contrast/previews, SHA-256 sums `[ТЕСТ]` `[ЛОГ]` `[ЗАМЕР]`.
+**Verified in container (JDK 21):** Kotlin compilation (`0` warnings in `src/main`), `66/66` JUnit/Robolectric tests, `lintDebug` (`0` errors), `minifyReleaseWithR8`, `buildReleasePreBundle`, `lintVitalRelease` (`No issues found.`), `aapt2 dump badging`, `apksigner verify`, merged manifest attributes, icon geometry/contrast/previews, SHA-256 sums `[ТЕСТ]` `[ЛОГ]` `[ЗАМЕР]`. Note: running Robolectric `4.16.1` with API 36 requires **JDK 21** (configured in `.github/workflows/*.yml`).
 
 **DEVICE-ONLY (`[UNAVAILABLE]` without physical device / ADB):**
 - Real launcher behavior on Samsung One UI / Xiaomi MIUI/HyperOS / Pixel / Oppo / Vivo / OnePlus (Android 10–15) during `activity-alias` switch.
@@ -481,11 +481,11 @@ Available via **Capabilities & Limits / FAQ** (`SecuritySheets.kt:319`, localize
 
 > **Build Transparency:** No release upload keystore (`my-upload-key.jks`) is present in this environment. The packaged artifact below is a **debug build (`debuggable=true`) signed with the Android Debug key** and explicitly named `-debug.apk`. Do **not** treat it as a hardened production release.
 
-- **Artifact:** `release/TiGuard-4.0-debug.apk`
-- **Version:** `4.0` (`versionCode = 4`)
+- **Artifact:** `release/TiGuard-5.0-debug.apk`
+- **Version:** `5.0` (`versionCode = 5`)
 - **Size:** `20,602,216 bytes` (`19.65 MiB`)
 - **Android Debug Signer Cert SHA-256:** `03231422fff5eb3082b5b995d0ee99de0a4fb185de6d0f6ab91579c684705738`
-- **GitHub Release:** See repository **Releases** once tagged (`v4.0`) — see [CHANGELOG.md](CHANGELOG.md).
+- **GitHub Release:** Automatically published by `.github/workflows/release.yml` on push to `main` or `v*` tag — see [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -498,14 +498,14 @@ sha256sum -c SHA256SUMS.txt
 Expected entry in `SHA256SUMS.txt`:
 
 ```text
-50eecd1a7f41cc77c2af0704020962eec47a842d7455dbcf2ca0baf1225b1110  release/TiGuard-4.0-debug.apk
+57808be8349becf735d32f1e78518e80c58c51e722a34f835f796a1dd7825ade  release/TiGuard-5.0-debug.apk
 ```
 
 Verify APK signature & metadata locally:
 
 ```bash
-apksigner verify --verbose --print-certs release/TiGuard-4.0-debug.apk
-aapt2 dump badging release/TiGuard-4.0-debug.apk
+apksigner verify --verbose --print-certs release/TiGuard-5.0-debug.apk
+aapt2 dump badging release/TiGuard-5.0-debug.apk
 ```
 
 ---

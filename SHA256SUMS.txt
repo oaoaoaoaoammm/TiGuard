@@ -1,1 +1,1 @@
-50eecd1a7f41cc77c2af0704020962eec47a842d7455dbcf2ca0baf1225b1110  release/TiGuard-4.0-debug.apk
+57808be8349becf735d32f1e78518e80c58c51e722a34f835f796a1dd7825ade  release/TiGuard-5.0-debug.apk

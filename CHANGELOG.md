@@ -1,5 +1,23 @@
 # Changelog
 
+## 5.0 (versionCode 5) — 2026-12-26
+
+### Scoring & OEM System Service Fixes
+- Added AOSP OEM-reserved UID ranges (`2900..2999`, `5000..5999`, e.g., `com.samsung.android.spayfw` `UID=5279`) to `PermissionRiskAnalyzer.isOemReservedSystemUid()`.
+- Recognized verified self-updates (`installer == packageName`) on `FLAG_SYSTEM` or `isOemFirmwareSigned` core/OEM packages (fixes false `MASQUERADE_SUSPECT` on `com.samsung.android.themestore`).
+- Added cryptographic `isOemFirmwareSigned` matching (`AppPermissionScanner.collectOemFirmwareCertDigests`) collecting SHA-256 certs exclusively from non-debuggable `FLAG_SYSTEM` packages on `TRUSTED_SYSTEM_PATHS` — never trusting bare package-name prefixes.
+- Updated `BankingAuditModule` so verified non-debuggable `KNOWN_SYSTEM_WALLET_PACKAGES` stay in `SYSTEM_WALLET_INFO` (`0 pts`) while preserving raw `USES_CLEARTEXT` evidence; `DEBUGGABLE`, spoofs, and third-party `com.passeswallet.app` + `USES_CLEARTEXT` remain escalated.
+- Added Samsung real-device regression test in `AuditStressAndIconTest` (`66/66` total unit/Robolectric tests passing).
+
+### CI/CD, License & Docs
+- Switched GitHub Actions (`android.yml`, `release.yml`) from JDK 17 to **JDK 21** (Temurin) to fix Robolectric `4.16.1` + API 36 `UnsupportedOperationException at DefaultSdkProvider.java:170`.
+- Configured `release.yml` to automatically create/update GitHub Releases on pushes to `main` as well as `v*` tags (with ephemeral `debug.keystore` generation for CI signing checks).
+- Added MIT `LICENSE` and `SECURITY.md` (no private contact email).
+- Expanded `README.md` (§4.1) and `README.ru.md` with the full Deep App Analysis static pipeline and `BD=.../100*` composite scoring table.
+
+### Known Build Notes
+- No upload keystore (`my-upload-key.jks`) is bundled in this container; packaged debug artifact is `TiGuard-5.0-debug.apk` (`debuggable=true`, Android Debug V2 signature).
+
 ## 4.0 (versionCode 4) — 2026-12-26
 
 ### Security & Reliability
@@ -19,7 +37,3 @@
 - Eliminated all 3 `src/main` Kotlin compiler warnings (`ScanModule.run` parameter name `context`).
 - Added `AuditStressAndIconTest` (9 new fuzz/concurrency/CISA/icon/system-path tests; total `65/65` passing).
 - Added technical `README.md`, `README.ru.md`, `SHA256SUMS.txt`, `SECURITY.md`, and GitHub Actions workflows.
-
-### Known Build Notes
-- No upload keystore (`my-upload-key.jks`) is bundled; packaged artifact is `TiGuard-4.0-debug.apk` (`debuggable=true`, Android Debug V2 signature).
-- Device-only verification (Knox, live OEM launchers, Peak PSS, LeakCanary, Perfetto) remains pending on physical hardware.

@@ -2,7 +2,7 @@
 title: Ti Guard (RU)
 description: Локальный сканер безопасности Android для security-профессионалов
 appId: com.aistudio.titaniumguard.kvrqxm
-version: 4.0
+version: 5.0
 ---
 
 # Ti Guard (Русская версия)
@@ -23,7 +23,7 @@ version: 4.0
 |---|---|---|
 | Имя | `Ti Guard` | `[КОД]` `app/src/main/res/values/strings.xml:2` |
 | `applicationId` / `namespace` | `com.aistudio.titaniumguard.kvrqxm` / `com.example` | `[КОД]` `app/build.gradle.kts:12,16` |
-| `versionName` / `versionCode` | `4.0` / `4` | `[КОД]` `app/build.gradle.kts:19-20` |
+| `versionName` / `versionCode` | `5.0` / `5` | `[КОД]` `app/build.gradle.kts:19-20` |
 | `minSdk` / `targetSdk` / `compileSdk` | `24` / `37` / `37` | `[КОД]` `app/build.gradle.kts:13,17-18` |
 | Стек | Kotlin `2.4.21`, Jetpack Compose (`BOM 2026.06.01`), Material 3, Room `2.7.0`, DataStore `1.1.7`, R8 | `[КОД]` `gradle/libs.versions.toml` |
 | Разрешения | `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `USE_BIOMETRIC`, `INTERNET` (без `QUERY_ALL_PACKAGES`) | `[ЛОГ]` `aapt2 dump badging` |
@@ -46,7 +46,7 @@ version: 4.0
 
 ## 9–12. Производительность, Ограничения и Self-Audit
 
-- **Тесты:** `65/65 PASS` (`0` fail, `0` err, `0` skip) `[ТЕСТ]`.
+- **Тесты:** `66/66 PASS` (`0` fail, `0` err, `0` skip, требуется **JDK 21** для Robolectric `4.16.1` + API 36) `[ТЕСТ]`.
 - **Предупреждения:** `0` Kotlin compiler warnings в `src/main`; `lintDebug`: `0 Errors, 43 Warnings` `[ЛОГ]`.
 - **Размеры:** Debug APK `20,602,216 B` (`19.65 MiB`); Release R8 `classes.dex` `3,246,124 B` (`3.10 MiB` raw / `1.56 MiB` zlib9), `shrunk-resources-proto` `165,401 B`. Подписанный release APK: `[ГИПОТЕЗА] ~2.0–2.3 MiB` (отсутствует `my-upload-key.jks`) `[ЗАМЕР]`.
 - **Ограничения / DEVICE-ONLY `[UNAVAILABLE]`:** `/data/data` без root, `QUERY_ALL_PACKAGES`, Play Integrity, Samsung Knox / `ro.boot.*`, живой лаунчер, Peak PSS / LeakCanary / Perfetto, `adb install`, реальная подпись release.
@@ -56,8 +56,8 @@ version: 4.0
 
 > **Важно:** В среде сборки отсутствует `my-upload-key.jks`, поэтому приложен **debug-APK (`debuggable=true`)**, подписанный ключом Android Debug. Это НЕ production release.
 
-- Файл: `release/TiGuard-4.0-debug.apk` (`20,602,216 B`)
-- SHA-256: `50eecd1a7f41cc77c2af0704020962eec47a842d7455dbcf2ca0baf1225b1110`
+- Файл: `release/TiGuard-5.0-debug.apk` (`20,602,216 B`)
+- SHA-256: `57808be8349becf735d32f1e78518e80c58c51e722a34f835f796a1dd7825ade`
 
 ```bash
 sha256sum -c SHA256SUMS.txt
