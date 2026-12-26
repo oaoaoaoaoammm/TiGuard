@@ -218,10 +218,16 @@ object PermissionRiskAnalyzer {
         val sharedUserId: String? = null,
         val uid: Int = -1,
         val sourceDir: String = "",
-        val isMigrationInstallerTrusted: Boolean = false
+        val isMigrationInstallerTrusted: Boolean = false,
+        val isOemFirmwareSigned: Boolean = false
     )
 
     fun isSystemUidRange(uid: Int): Boolean = uid in 0..1999
+
+    // AOSP AID_OEM_RESERVED_START..END (2900..2999) and AID_OEM_RESERVED_2_START..END (5000..5999)
+    // used by vendor system daemons (e.g. Samsung Pay Framework com.samsung.android.spayfw, UID 5279).
+    // Regular user/sideloaded apps start at FIRST_APPLICATION_UID = 10000 and cannot obtain these UIDs.
+    fun isOemReservedSystemUid(uid: Int): Boolean = uid in 2900..2999 || uid in 5000..5999
 
     fun hasCoreSystemPrefix(packageName: String): Boolean =
         CORE_SYSTEM_PREFIXES.any { packageName == it || packageName.startsWith(it) }
@@ -277,10 +283,12 @@ object PermissionRiskAnalyzer {
     fun systemSignals(app: AppSnapshot): List<String> = buildList {
         if (app.isSystem) add("FLAG_SYSTEM/UPDATED")
         if (app.isPlatformSigned) add("PLATFORM_SIGNED")
+        if (app.isOemFirmwareSigned) add("OEM_FIRMWARE_SIGNED")
         if (!app.sharedUserId.isNullOrBlank() && app.sharedUserId in SYSTEM_SHARED_USER_IDS) {
             add("sharedUserId=${app.sharedUserId}")
         }
         if (isSystemUidRange(app.uid)) add("UID=${app.uid}")
+        else if (isOemReservedSystemUid(app.uid)) add("OEM_RESERVED_UID=${app.uid}")
         if (isTrustedSystemPath(app.sourceDir)) add("SYS_PATH")
         if (hasCoreSystemPrefix(app.packageName)) add("CORE_VENDOR_PREFIX")
         else if (hasOemVendorPrefix(app.packageName)) add("OEM_PREFIX")
@@ -303,13 +311,34 @@ object PermissionRiskAnalyzer {
         val trustedPath = isTrustedSystemPath(app.sourceDir)
         val installerTrim = app.installerPackage?.trim().orEmpty()
         val hasNullInstaller = installerTrim.isEmpty()
+        val isSelfInstaller = installerTrim.isNotEmpty() && installerTrim == app.packageName
         val fromTrustedStore = isTrustedStoreOrSystemInstaller(installerTrim)
         val fromMigration = isMigrationInstaller(installerTrim) && app.isMigrationInstallerTrusted
-        val fromUntrustedInstaller = !hasNullInstaller && !fromTrustedStore && !fromMigration
+        val hasTrustedPrefix = hasCoreSystemPrefix(app.packageName) || hasOemVendorPrefix(app.packageName)
+        val isOemSignedVendorApp = app.isOemFirmwareSigned && hasTrustedPrefix
+        // Android PackageManager enforces matching signing cert on self-updates for preinstalled/OEM-signed apps.
+        val isVerifiedSelfUpdate = isSelfInstaller && (app.isSystem || app.isOemFirmwareSigned) && hasTrustedPrefix
+        val fromUntrustedInstaller = !hasNullInstaller && !fromTrustedStore && !fromMigration && !isVerifiedSelfUpdate
 
         if (claimsSystem) {
             // Hard rule: platform key or system UID (0..1999) is authoritative OS trust.
             if (app.isPlatformSigned || isSystemUidRange(app.uid)) {
+                return if (hasOemVendorPrefix(app.packageName) && !hasCoreSystemPrefix(app.packageName)) {
+                    AppClassification.OEM_PREINSTALLED
+                } else {
+                    AppClassification.SYSTEM_TRUSTED
+                }
+            }
+            // AOSP OEM-reserved UIDs (2900..2999, 5000..5999) cannot be claimed by sideloaded APKs.
+            if (isOemReservedSystemUid(app.uid) && (app.isSystem || app.isOemFirmwareSigned || hasOemVendorPrefix(app.packageName))) {
+                return if (hasCoreSystemPrefix(app.packageName) && !hasOemVendorPrefix(app.packageName)) {
+                    AppClassification.SYSTEM_TRUSTED
+                } else {
+                    AppClassification.OEM_PREINSTALLED
+                }
+            }
+            // OEM firmware-signed vendor/core component without an untrusted installer.
+            if (isOemSignedVendorApp && !fromUntrustedInstaller) {
                 return if (hasOemVendorPrefix(app.packageName) && !hasCoreSystemPrefix(app.packageName)) {
                     AppClassification.OEM_PREINSTALLED
                 } else {
@@ -321,7 +350,7 @@ object PermissionRiskAnalyzer {
             if (fromUntrustedInstaller && !trustedPath) {
                 return AppClassification.MASQUERADE_SUSPECT
             }
-            // Read-only system partition path (/system, /product, /vendor, /system_ext, /apex, /odm)
+            // Read-only system partition path (/system, /product, /vendor, /system_ext, /apex, /odm, /prism, /opt)
             if (trustedPath && app.isSystem) {
                 return if (hasOemVendorPrefix(app.packageName)) {
                     AppClassification.OEM_PREINSTALLED
@@ -330,13 +359,23 @@ object PermissionRiskAnalyzer {
                 }
             }
             // Updated system apps live in /data/app/... with FLAG_SYSTEM|FLAG_UPDATED_SYSTEM_APP
-            // and trusted vendor/OEM prefix + null/store/migration installer (e.g. Google/Microsoft/Samsung updates).
-            if (app.isSystem && (hasNullInstaller || fromTrustedStore || fromMigration)) {
+            // and trusted vendor/OEM prefix + null/store/migration/self-update installer.
+            if (app.isSystem && (hasNullInstaller || fromTrustedStore || fromMigration || isVerifiedSelfUpdate)) {
                 if (hasCoreSystemPrefix(app.packageName)) return AppClassification.SYSTEM_TRUSTED
                 if (hasOemVendorPrefix(app.packageName)) return AppClassification.OEM_PREINSTALLED
             }
             // Anything else claiming FLAG_SYSTEM or system sharedUserId lacks verified provenance.
             return AppClassification.MASQUERADE_SUSPECT
+        }
+
+        // User-space app that cryptographically matches an un-updated OEM/core firmware certificate
+        // AND carries a trusted vendor/core prefix with non-hostile installer (e.g. Samsung Wallet/Notes/Wearable).
+        if (isOemSignedVendorApp && (hasNullInstaller || fromTrustedStore || fromMigration || isVerifiedSelfUpdate)) {
+            return if (hasOemVendorPrefix(app.packageName) && !hasCoreSystemPrefix(app.packageName)) {
+                AppClassification.OEM_PREINSTALLED
+            } else {
+                AppClassification.SYSTEM_TRUSTED
+            }
         }
 
         // User-space app classification

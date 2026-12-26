@@ -88,7 +88,9 @@ class BankingAuditModule(private val context: Context) : ScanModule {
         val thirdParty = mutableListOf<AffectedAppEvidence>()
         val systemWallets = mutableListOf<AffectedAppEvidence>()
         val excludedUtilities = mutableListOf<AffectedAppEvidence>()
-        val platformCertDigests = AppPermissionScanner.readCertDigests(pm, "android")
+        val certDigestCache = ConcurrentHashMap<String, Set<String>>(128)
+        val platformCertDigests = AppPermissionScanner.readCertDigestsCached(pm, "android", certDigestCache)
+        val oemCertDigests = AppPermissionScanner.collectOemFirmwareCertDigests(pm, installed, certDigestCache)
         val migrationTrustCache = ConcurrentHashMap<String, Boolean>(8)
 
         for (app in installed) {
@@ -112,6 +114,9 @@ class BankingAuditModule(private val context: Context) : ScanModule {
                 platformCertDigests = platformCertDigests,
                 cache = migrationTrustCache
             )
+            val pkgCerts = AppPermissionScanner.readCertDigestsCached(pm, app.packageName, certDigestCache)
+            val isPlatformSigned = isSystemFlag && platformCertDigests.isNotEmpty() && pkgCerts.any { it in platformCertDigests }
+            val isOemFirmwareSigned = oemCertDigests.isNotEmpty() && pkgCerts.any { it in oemCertDigests }
 
             val snap = PermissionRiskAnalyzer.AppSnapshot(
                 packageName = app.packageName,
@@ -122,9 +127,11 @@ class BankingAuditModule(private val context: Context) : ScanModule {
                 grantedPermissions = emptySet(),
                 hasAccessibilityService = false,
                 isActiveDeviceAdmin = false,
+                isPlatformSigned = isPlatformSigned,
                 uid = app.uid,
                 sourceDir = app.sourceDir.orEmpty(),
-                isMigrationInstallerTrusted = migrationTrusted
+                isMigrationInstallerTrusted = migrationTrusted,
+                isOemFirmwareSigned = isOemFirmwareSigned
             )
             val cls = PermissionRiskAnalyzer.classifyApp(snap)
             val installerDisplay = installerRaw ?: if (isSystemFlag) "SYSTEM" else "sideload/unknown"
@@ -535,14 +542,16 @@ class BankingAuditModule(private val context: Context) : ScanModule {
                 }
             }
 
+            val hasDebuggable = "DEBUGGABLE" in flags
             val isTrustedSystemWallet = (isPreinstalled || (packageName in KNOWN_SYSTEM_WALLET_PACKAGES && appClassification == PermissionRiskAnalyzer.AppClassification.STORE_APP)) &&
-                !isSuspiciousProvenance && !hasHighRiskBuildFlag
+                !isSuspiciousProvenance && !hasDebuggable
             return if (isTrustedSystemWallet) {
                 BankingClassificationDecision(
                     matchTag = matchTag,
                     bucket = BankingBucket.SYSTEM_WALLET_INFO,
                     categoryLabel = catLabel,
-                    rationale = "verified system/OEM/store wallet (${appClassification.name}, category=$catLabel)"
+                    rationale = "verified system/OEM/store wallet (${appClassification.name}, category=$catLabel)" +
+                        if ("USES_CLEARTEXT" in flags) "; raw USES_CLEARTEXT preserved as 0-pt info" else ""
                 )
             } else {
                 BankingClassificationDecision(

@@ -13,6 +13,7 @@ import com.example.deep.DeepRuleset
 import com.example.deep.DexStaticParser
 import com.example.deep.ElfStaticParser
 import com.example.domain.PermissionRiskAnalyzer
+import com.example.scanner.BankingAuditModule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -288,6 +289,130 @@ class AuditStressAndIconTest {
             assertTrue("Expected trusted system path: $p", PermissionRiskAnalyzer.isTrustedSystemPath("${p}priv-app/Foo/Foo.apk"))
         }
         assertFalse(PermissionRiskAnalyzer.isTrustedSystemPath("/data/app/~~abc/Foo/base.apk"))
+    }
+
+    @Test
+    fun regressionSamsungRealDevice_systemServicesDeductZeroWhileThirdPartyAndSpoofsStayFlagged() {
+        // 1. Galaxy Themes (FLAG_SYSTEM/UPDATED, self-updated installer, UID 10157) -> OEM_PREINSTALLED, NOT MASQUERADE_SUSPECT
+        val galaxyThemes = PermissionRiskAnalyzer.AppSnapshot(
+            packageName = "com.samsung.android.themestore",
+            isSystem = true,
+            isSelf = false,
+            hasLauncherIcon = true,
+            installerPackage = "com.samsung.android.themestore",
+            grantedPermissions = setOf("android.permission.INTERNET", "android.permission.WRITE_SETTINGS"),
+            hasAccessibilityService = false,
+            isActiveDeviceAdmin = false,
+            isPlatformSigned = false,
+            uid = 10157,
+            sourceDir = "/data/app/~~x/com.samsung.android.themestore/base.apk"
+        )
+        assertEquals(PermissionRiskAnalyzer.AppClassification.OEM_PREINSTALLED, PermissionRiskAnalyzer.classifyApp(galaxyThemes))
+        assertTrue(PermissionRiskAnalyzer.evaluateCombinations(galaxyThemes).isEmpty())
+
+        // 2. Samsung Pay Framework (OEM-reserved UID 5279, installer=com.samsung.android.spay) -> OEM_PREINSTALLED
+        val spayFw = PermissionRiskAnalyzer.AppSnapshot(
+            packageName = "com.samsung.android.spayfw",
+            isSystem = true,
+            isSelf = false,
+            hasLauncherIcon = false,
+            installerPackage = "com.samsung.android.spay",
+            grantedPermissions = setOf("android.permission.INTERNET"),
+            hasAccessibilityService = false,
+            isActiveDeviceAdmin = false,
+            isPlatformSigned = false,
+            uid = 5279,
+            sourceDir = "/data/app/~~y/com.samsung.android.spayfw/base.apk",
+            isOemFirmwareSigned = true
+        )
+        assertEquals(PermissionRiskAnalyzer.AppClassification.OEM_PREINSTALLED, PermissionRiskAnalyzer.classifyApp(spayFw))
+        assertTrue(PermissionRiskAnalyzer.systemSignals(spayFw).any { it == "OEM_RESERVED_UID=5279" })
+
+        // 3. OEM-firmware-signed Samsung Wallet / Notes / Voice Recorder / Wearable -> OEM_PREINSTALLED (0 pts)
+        val oemSignedApps = listOf(
+            "com.samsung.android.app.watchmanager" to "com.samsung.android.app.watchmanager",
+            "com.samsung.android.app.notes" to "com.sec.android.app.samsungapps",
+            "com.samsung.android.spay" to "com.sec.android.app.samsungapps",
+            "com.sec.android.app.voicenote" to "com.sec.android.app.samsungapps"
+        )
+        for ((pkg, installer) in oemSignedApps) {
+            val snap = PermissionRiskAnalyzer.AppSnapshot(
+                packageName = pkg,
+                isSystem = false,
+                isSelf = false,
+                hasLauncherIcon = true,
+                installerPackage = installer,
+                grantedPermissions = setOf("android.permission.SYSTEM_ALERT_WINDOW", "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.READ_CONTACTS"),
+                hasAccessibilityService = false,
+                isActiveDeviceAdmin = false,
+                uid = 10360,
+                sourceDir = "/data/app/~~z/$pkg/base.apk",
+                isOemFirmwareSigned = true
+            )
+            assertEquals("Expected $pkg to be OEM_PREINSTALLED", PermissionRiskAnalyzer.AppClassification.OEM_PREINSTALLED, PermissionRiskAnalyzer.classifyApp(snap))
+            assertFalse("$pkg must not be sideloaded", PermissionRiskAnalyzer.isSideloaded(snap))
+            assertTrue("$pkg must not trigger penalty combos", PermissionRiskAnalyzer.evaluateCombinations(snap).isEmpty())
+        }
+
+        // 4. Verified system wallet with raw USES_CLEARTEXT stays SYSTEM_WALLET_INFO (0 pts), DEBUGGABLE still escalates!
+        val spayCleartext = BankingAuditModule.classifyBankCandidate(
+            packageName = "com.samsung.android.spay",
+            label = "Samsung Wallet",
+            appClassification = PermissionRiskAnalyzer.AppClassification.STORE_APP,
+            flags = setOf("STORE_APP", "USES_CLEARTEXT")
+        )!!
+        assertEquals(BankingAuditModule.BankingBucket.SYSTEM_WALLET_INFO, spayCleartext.bucket)
+        assertTrue(spayCleartext.rationale.contains("USES_CLEARTEXT"))
+
+        val spayFwCleartext = BankingAuditModule.classifyBankCandidate(
+            packageName = "com.samsung.android.spayfw",
+            label = "Samsung Pay Framework",
+            appClassification = PermissionRiskAnalyzer.AppClassification.OEM_PREINSTALLED,
+            flags = setOf("OEM_PREINSTALLED", "USES_CLEARTEXT")
+        )!!
+        assertEquals(BankingAuditModule.BankingBucket.SYSTEM_WALLET_INFO, spayFwCleartext.bucket)
+
+        val spayDebuggable = BankingAuditModule.classifyBankCandidate(
+            packageName = "com.samsung.android.spay",
+            label = "Samsung Wallet",
+            appClassification = PermissionRiskAnalyzer.AppClassification.OEM_PREINSTALLED,
+            flags = setOf("OEM_PREINSTALLED", "DEBUGGABLE")
+        )!!
+        assertEquals(BankingAuditModule.BankingBucket.THIRD_PARTY_BANK, spayDebuggable.bucket)
+
+        // 5. Security invariants: sideloaded fake com.samsung.* (NOT OEM-signed) and non-system PassesWallet+CLEARTEXT stay flagged
+        val fakeSamsung = PermissionRiskAnalyzer.AppSnapshot(
+            packageName = "com.samsung.fake.dropper",
+            isSystem = false,
+            isSelf = false,
+            hasLauncherIcon = false,
+            installerPackage = "com.samsung.fake.dropper",
+            grantedPermissions = setOf("android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.INTERNET"),
+            hasAccessibilityService = false,
+            isActiveDeviceAdmin = false,
+            uid = 10991,
+            sourceDir = "/data/app/~~evil/fake/base.apk",
+            isOemFirmwareSigned = false
+        )
+        assertEquals(PermissionRiskAnalyzer.AppClassification.USER_SIDELOADED, PermissionRiskAnalyzer.classifyApp(fakeSamsung))
+        assertTrue(PermissionRiskAnalyzer.evaluateCombinations(fakeSamsung).contains("INSTALL+SIDELOAD"))
+
+        val fakeSystemSelf = fakeSamsung.copy(
+            packageName = "evil.fake.sys",
+            isSystem = true,
+            installerPackage = "evil.fake.sys",
+            uid = 10444
+        )
+        assertEquals(PermissionRiskAnalyzer.AppClassification.MASQUERADE_SUSPECT, PermissionRiskAnalyzer.classifyApp(fakeSystemSelf))
+
+        val passesCleartext = BankingAuditModule.classifyBankCandidate(
+            packageName = "com.passeswallet.app",
+            label = "PassesWallet",
+            appClassification = PermissionRiskAnalyzer.AppClassification.STORE_APP,
+            flags = setOf("STORE_APP", "USES_CLEARTEXT")
+        )!!
+        assertEquals(BankingAuditModule.BankingBucket.THIRD_PARTY_BANK, passesCleartext.bucket)
+        assertEquals("NON_BANK_UTILITY_ESCALATED", passesCleartext.matchTag)
     }
 
     private fun wcagContrast(hexA: String, hexB: String): Double {

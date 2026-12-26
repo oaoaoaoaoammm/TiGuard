@@ -147,7 +147,13 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
             )
         }
 
-        val platformCertDigests = readCertDigests(pm, "android")
+        val certDigestCache = ConcurrentHashMap<String, Set<String>>(128)
+        val platformCertDigests = readCertDigestsCached(pm, "android", certDigestCache)
+        val oemCertDigests = collectOemFirmwareCertDigests(
+            pm = pm,
+            appInfos = allPkgs.mapNotNull { it.applicationInfo },
+            cache = certDigestCache
+        )
         val migrationTrustCache = ConcurrentHashMap<String, Boolean>(8)
         val richSnapshots = allPkgs.mapNotNull { info ->
             onEachPackage?.invoke()
@@ -161,6 +167,8 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
                 enabledImePkgs = enabledImePkgs,
                 permDangerCache = permDangerCache,
                 platformCertDigests = platformCertDigests,
+                oemCertDigests = oemCertDigests,
+                certDigestCache = certDigestCache,
                 migrationTrustCache = migrationTrustCache
             )
         }
@@ -452,7 +460,7 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
                 evidence = FindingEvidence(
                     moduleClass = "AppPermissionScanner",
                     apiSource = "ApplicationInfo.flags + PackageInfo.sharedUserId + signingInfo SHA-256 vs android",
-                    rawKeyValue = "spoofSuspects=${spoofEvidence.size}; platformCertsLoaded=${platformCertDigests.isNotEmpty()}; systemServicesSeparated=${systemServicesEvidence.size}",
+                    rawKeyValue = "spoofSuspects=${spoofEvidence.size}; platformCertsLoaded=${platformCertDigests.isNotEmpty()}; oemCertsCount=${oemCertDigests.size}; systemServicesSeparated=${systemServicesEvidence.size}",
                     readMethod = "Platform signature cross-check + OEM prefix + installSourceInfo",
                     riskReasonRu = "Пакет заявляет системный флаг или system sharedUserId, но не имеет платформенной подписи и/или установлен из недоверенного источника — возможная маскировка под системную службу.",
                     riskReasonEn = "Package claims system flags or a system sharedUserId without platform signature/OEM provenance — potential masquerading as a system service.",
@@ -573,6 +581,8 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
         enabledImePkgs: Set<String>,
         permDangerCache: MutableMap<String, Boolean>,
         platformCertDigests: Set<String>,
+        oemCertDigests: Set<String>,
+        certDigestCache: MutableMap<String, Set<String>>,
         migrationTrustCache: MutableMap<String, Boolean>
     ): RichSnapshot? {
         val pkg = info.packageName
@@ -583,11 +593,14 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
         @Suppress("DEPRECATION")
         val sharedUserId = info.sharedUserId
         val claimsSystem = isSystem || (!sharedUserId.isNullOrBlank() && sharedUserId in PermissionRiskAnalyzer.SYSTEM_SHARED_USER_IDS)
-        val isPlatformSigned = if (claimsSystem && platformCertDigests.isNotEmpty()) {
-            readCertDigests(pm, pkg).any { it in platformCertDigests }
+        val hasTrustedPrefix = PermissionRiskAnalyzer.hasCoreSystemPrefix(pkg) || PermissionRiskAnalyzer.hasOemVendorPrefix(pkg)
+        val pkgCerts = if (claimsSystem || hasTrustedPrefix) {
+            readCertDigestsCached(pm, pkg, certDigestCache)
         } else {
-            false
+            emptySet()
         }
+        val isPlatformSigned = claimsSystem && platformCertDigests.isNotEmpty() && pkgCerts.any { it in platformCertDigests }
+        val isOemFirmwareSigned = oemCertDigests.isNotEmpty() && pkgCerts.any { it in oemCertDigests }
 
         val granted = mutableSetOf<String>()
         val requested = mutableListOf<String>()
@@ -657,7 +670,8 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
             sharedUserId = sharedUserId,
             uid = uid,
             sourceDir = appInfo.sourceDir.orEmpty(),
-            isMigrationInstallerTrusted = migrationTrusted
+            isMigrationInstallerTrusted = migrationTrusted,
+            isOemFirmwareSigned = isOemFirmwareSigned
         )
         return RichSnapshot(
             snapshot = snapshot,
@@ -704,6 +718,40 @@ class AppPermissionScanner(private val context: Context) : ScanModule {
                 }.getOrNull()
             }?.toSet().orEmpty()
         }.getOrDefault(emptySet())
+
+        fun readCertDigestsCached(
+            pm: PackageManager,
+            pkg: String,
+            cache: MutableMap<String, Set<String>>
+        ): Set<String> {
+            cache[pkg]?.let { return it }
+            val digests = readCertDigests(pm, pkg)
+            cache[pkg] = digests
+            return digests
+        }
+
+        /**
+         * Collects SHA-256 certificate digests exclusively from non-debuggable OEM/core packages
+         * physically residing on read-only firmware partitions (TRUSTED_SYSTEM_PATHS).
+         * Allows recognizing vendor-distributed companion apps (e.g. Samsung Wallet/Notes/Wearable)
+         * cryptographically instead of blindly trusting bare package-name prefixes.
+         */
+        fun collectOemFirmwareCertDigests(
+            pm: PackageManager,
+            appInfos: List<ApplicationInfo>,
+            cache: MutableMap<String, Set<String>>
+        ): Set<String> {
+            val digests = mutableSetOf<String>()
+            for (ai in appInfos) {
+                val pkg = ai.packageName ?: continue
+                if ((ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0) continue
+                if ((ai.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) continue
+                if (!PermissionRiskAnalyzer.isTrustedSystemPath(ai.sourceDir.orEmpty())) continue
+                if (!PermissionRiskAnalyzer.hasCoreSystemPrefix(pkg) && !PermissionRiskAnalyzer.hasOemVendorPrefix(pkg)) continue
+                digests.addAll(readCertDigestsCached(pm, pkg, cache))
+            }
+            return digests
+        }
 
         fun verifyMigrationInstallerTrusted(
             pm: PackageManager,

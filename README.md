@@ -31,6 +31,7 @@ version: 4.0
 - [2. Data Model & Persistence](#2-data-model--persistence)
 - [3. Scoring System & App Classification](#3-scoring-system--app-classification)
 - [4. Scanner Modules (Detailed)](#4-scanner-modules-detailed)
+  - [4.1 Deep App Analysis & `BD=.../100*` Score](#41-deep-app-analysis--bd100-score)
 - [5. UI/UX & Screens](#5-uiux--screens)
 - [6. Theme, Adaptive Icon & Locale](#6-theme-adaptive-icon--locale)
 - [7. Network & Locality](#7-network--locality)
@@ -243,15 +244,19 @@ Both `toJson(report, includeRawSecrets = false)` and `toHtml(report, includeRawS
       fromTrustedStore
   ```
   Verified negative test: `installerIsSystem = true`, `systemPath = false` (`/data/app/...`), `installerInstallerPkg = ""` or `null` → `false` `[ТЕСТ]` `SecurityEngineUnitTest`, `AuditStressAndIconTest`.
+- **OEM firmware signature, reserved UID & self-update rules (`PermissionRiskAnalyzer.kt`, `AppPermissionScanner.kt`, `BankingAuditModule.kt`):**
+  - `isOemReservedSystemUid(uid)` recognizes AOSP `AID_OEM_RESERVED` (`2900..2999`) and `AID_OEM_RESERVED_2` (`5000..5999`, e.g., `com.samsung.android.spayfw`, `UID=5279`). Regular apps start at `10000` and cannot claim these UIDs.
+  - `collectOemFirmwareCertDigests()` collects SHA-256 signing certificates exclusively from non-debuggable `FLAG_SYSTEM` packages physically residing on `TRUSTED_SYSTEM_PATHS` with core/OEM prefixes (`isOemFirmwareSigned`). Bare package-name prefixes are **never** trusted without firmware signature, `FLAG_SYSTEM`, or reserved system UID.
+  - Self-updates (`installer == packageName`) on `FLAG_SYSTEM` or `isOemFirmwareSigned` core/OEM packages are recognized as verified updates (Android enforces matching certs on self-update), fixing false `MASQUERADE_SUSPECT` alerts on apps like `com.samsung.android.themestore`.
 - **Specific Package Handling (verified on disk):**
 
 | Package | Classification / Bucket | Evidence Location |
 |---|---|---|
-| `com.samsung.android.spay` / `spayfw` | `SYSTEM_WALLET_INFO` (`INFO/0 pts` if preinstalled/trusted); fake/sideloaded escalates to `THIRD_PARTY_BANK` | `[КОД]` `BankingAuditModule.kt:421-422,538-550` |
-| `com.google.android.apps.walletnfcrel` | `SYSTEM_WALLET_INFO` (`INFO/0 pts` if trusted) | `[КОД]` `BankingAuditModule.kt:419,538-550` |
-| `com.passeswallet.app` | `VERIFIED_NON_BANK_UTILITY` **only** if store/preinstalled AND no `DEBUGGABLE`/`USES_CLEARTEXT` AND no bank tokens in label; else escalates to `THIRD_PARTY_BANK` | `[КОД]` `BankingAuditModule.kt:429,497-531` |
+| `com.samsung.android.spay` / `spayfw` | `SYSTEM_WALLET_INFO` (`INFO/0 pts`) when preinstalled/OEM-signed/store-installed and **not** `DEBUGGABLE` (raw `USES_CLEARTEXT` flag stays visible in `bank_inventory` & `systemWalletsInfoWithFlags`); fake/sideloaded or `DEBUGGABLE` escalates to `THIRD_PARTY_BANK` | `[КОД]` `BankingAuditModule.kt:418-425,538-555` |
+| `com.google.android.apps.walletnfcrel` | `SYSTEM_WALLET_INFO` (`INFO/0 pts` if trusted & not `DEBUGGABLE`) | `[КОД]` `BankingAuditModule.kt:419,538-555` |
+| `com.passeswallet.app` | `VERIFIED_NON_BANK_UTILITY` **only** if store/preinstalled AND no `DEBUGGABLE`/`USES_CLEARTEXT` AND no bank tokens in label; else escalates to `THIRD_PARTY_BANK` (`NON_BANK_UTILITY_ESCALATED`) | `[КОД]` `BankingAuditModule.kt:429,497-535` |
 | `com.sec.android.easyMover` | Verified via `<queries>` + `isVerifiedMigrationInstallerPackage()`; spoofed → `USER_SIDELOADED` | `[КОД]` `AndroidManifest.xml`, `PermissionRiskAnalyzer.kt:250` |
-| `com.google.ambient.streaming`, `com.microsoft.appmanager` | Handled via `CORE_SYSTEM_PREFIXES` / `OEM_VENDOR_PREFIXES` + `sourceDir` + `isPlatformSigned` (no hardcoded literal exceptions found by grep) | `[КОД]` `PermissionRiskAnalyzer.kt` |
+| `com.google.ambient.streaming`, `com.microsoft.appmanager` | Handled via `CORE_SYSTEM_PREFIXES` / `OEM_VENDOR_PREFIXES` + `sourceDir` + `isPlatformSigned` / `isOemFirmwareSigned` | `[КОД]` `PermissionRiskAnalyzer.kt` |
 
 ---
 
@@ -272,7 +277,58 @@ All 9 `ScanModule`s run via `ScanEngine` on `Dispatchers.IO`/`Default` with `wit
 | `KnoxAuditModule` (`scanner/KnoxAuditModule.kt`) | S/D | `knox_warranty_bit`, `knox_bootloader_integrity`, `knox_mdm_profiles`, `knox_components_visibility` | `ro.boot.*`, `DevicePolicyManager`, targeted package lookup | No Knox SDK; hidden `ro.boot.*` reported as `UNAVAILABLE` |
 | `CveCorrelationModule` (`scanner/CveCorrelationModule.kt`) | D | `cve_patch_correlation` | Local Room `SecurityDao.getAllAdvisories()` + `Build.VERSION.SECURITY_PATCH` | Empty DB reports `UNREADABLE` / `UNAVAILABLE` (never clean) |
 | `ApkSelfIntegrityModule` (`scanner/ApkSelfIntegrityModule.kt`) | D | `apk_self_structure`, `app_self_hardening` | `ApplicationInfo.sourceDir` + `ApkStructureAnalyzer` + SAF `OpenDocument` | Structure/entropy only; does not replace server attestation |
-| `DeepAppAnalysisEngine` (`deep/DeepAppAnalysisEngine.kt`) | On-demand | 10 modules: `archive_unpack`, `manifest_surface`, `cert_integrity`, `dex_static`, `secrets_urls`, `native_elf`, `network_security`, `resources_assets`, `backdoor_composite`, `cache_audit` (+ `permissions_combos`). Detects `NULL_BYTE_PATH`, `PATH_TRAVERSAL`, `NESTED_NON_ROOT_DEX`, `EMBEDDED_CODE_ARTIFACT`, `HIGH_ENTROPY_BLOB`, `MAGIC_MISMATCH_ZIP_AS_IMAGE`, `OBFUSCATED_JS_EVAL`. | `AxmlManifestParser` (64-bit `Long` bounds), `DexStaticParser` (64-bit `Long` bounds, packer markers, Shannon entropy), `ElfStaticParser` (no `dlopen`/`System.load`), `DeepRuleset` (`2 MiB` import cap) | Zero code execution; `MAX_ZIP_ENTRIES=12000`, `MAX_UNCOMPRESSED_BYTES=192 MiB`, `MAX_DEX=18 MiB`, `MAX_SO=16 MiB`, `APP_TIMEOUT=45s`; `/data/data` cache is `UNAVAILABLE_NO_ROOT` |
+| `DeepAppAnalysisEngine` (`deep/DeepAppAnalysisEngine.kt`) | On-demand | 10-stage static pipeline + `permissions_combos` (detailed below in [4.1](#41-deep-app-analysis--bd100-score)) | `AxmlManifestParser`, `DexStaticParser`, `ElfStaticParser`, `DeepRuleset` | Zero code execution; bounded ZIP caps; `/data/data` cache is `UNAVAILABLE_NO_ROOT` |
+
+### 4.1 Deep App Analysis & `BD=.../100*` Score
+
+**Deep App Analysis** (`app/src/main/java/com/example/deep/DeepAppAnalysisEngine.kt`) is an on-demand, **strictly static**, zero-execution APK analyzer for either installed apps (via readable `sourceDir`) or user-provided APKs/ZIPs (via Android SAF picker). It **never** calls `DexClassLoader`, `System.load`, or `dlopen` on target code, never sends APK bytes/hashes off-device, and explicitly reports sandboxed private storage (`/data/data/<pkg>`) as `UNAVAILABLE` without root `[КОД]`.
+
+#### Execution Pipeline (`analyzeStream`)
+
+1. **Pass 1 — Container Hash & Signature Block (`computeSha256AndSigBlock`):** streams the APK to compute its full `SHA-256` and searches for the `"APK Sig Block 42"` magic marker (v2/v3/v4 signing scheme indicator).
+2. **Pass 2 — Bounded ZIP Walkthrough (`archive_unpack`):** iterates entries with `ZipInputStream`, enforces hard safety limits (`DeepAnalysisLimits`), and extracts bounded byte slices for parsers:
+   - `MAX_ZIP_ENTRIES = 12,000`
+   - `MAX_UNCOMPRESSED_BYTES = 192 MiB`
+   - `MAX_XML_BYTES = 4 MiB` (`AndroidManifest.xml`), `512 KiB` (`network_security_config*.xml`, `assets/*`, `*.html`, `*.js`)
+   - `MAX_DEX_BYTES_PER_FILE = 18 MiB` (up to `8` DEX files)
+   - `MAX_SO_BYTES_PER_FILE = 16 MiB` (up to `24` native libraries)
+   - `APP_TIMEOUT_MS = 45,000 ms` (`MODULE_TIMEOUT_MS = 12,000 ms`)
+   - Entry-level anomalies checked immediately: `NULL_BYTE_PATH`, `PATH_TRAVERSAL` (`../` or leading `/`), `NESTED_NON_ROOT_DEX`, `EMBEDDED_CODE_ARTIFACT` (`.apk`/`.dex`/`.jar`/`.so` inside `assets/`), `HIGH_ENTROPY_BLOB` (`>= 4 KiB` and Shannon entropy `> 7.75/8.0`), `MAGIC_MISMATCH_ZIP_AS_IMAGE` (`PK` magic inside `.png`/`.jpg`), `OBFUSCATED_JS_EVAL` (`eval(` + `atob(`/`unescape(`). Exceeding caps triggers `ZIP_LIMIT_HIT` (`CWE-409`, `PARTIAL` coverage).
+3. **4.1 Manifest & Attack Surface (`manifest_surface`):** pure-Kotlin `AxmlManifestParser` (64-bit `Long` bounds checks) parses binary `AndroidManifest.xml` for `android:debuggable`, `allowBackup`, `usesCleartextTraffic`, `testOnly`, `uses-permission`, and exported activities/services/receivers/providers (`CWE-926`/`CWE-927`/`MASVS-PLATFORM-1`).
+4. **4.2 Certificate & Integrity (`cert_integrity`):** parses `META-INF/*.RSA|DSA|EC` X.509 certificates, flags `CERT_JANUS_V1_ONLY` (v1 JAR without APK Sig Block, CVE-2017-13156) and `CERT_DEBUG_KEY` (`CN=Android Debug`).
+5. **4.3 DEX / Bytecode Static (`dex_bytecode`):** pure-Kotlin `DexStaticParser` (64-bit `Long` offset checks) validates `"dex\n0XX\0"` header, counts classes/methods, detects known packer markers (`libjiagu`, `SecShell`, `bangcle`, `tencent.StubShell`, `baidu.protect`, `DexGuard`, `ijiami`, etc.), measures obfuscation entropy (`avgEntropy > 4.6` → marks `PARTIAL` coverage & static blind spot), and scans string/descriptor tables against `DeepRuleset.DANGEROUS_API_RULES` (16 rules: `DEX_DCL_LOADER`, `DEX_NATIVE_LOAD`, `DEX_REFLECTION`, `DEX_OS_EXEC`, `DEX_SMS_TELEPHONY`, `DEX_A11Y_ABUSE`, `DEX_WEBVIEW_BRIDGE`, `DEX_WEBVIEW_SSL_PROCEED`, `DEX_CRYPTO_MISUSE`, `DEX_TLS_BYPASS`, `DEX_PENDING_INTENT_MUTABLE`, `DEX_SCREEN_CLIPBOARD`, `DEX_ANTI_ANALYSIS`, `DEX_CRYPTO_HARDCODED_SPEC`, `DEX_OVERLAY_INSTALL`, `DEX_PREF_INJECTION`).
+6. **4.4 Strings / Secrets / URLs (`strings_secrets`):** regex scan over DEX/JS/HTML/JSON strings (capped at `MAX_SECRETS = 80`, `MAX_URLS = 80`) for AWS keys, Google API keys, Firebase URLs, JWTs, PEM private key headers, Slack/GitHub tokens, and `Bearer` literals (redacted by default in UI/JSON/HTML exports), plus local threat-intel `badDomains` matches (`LOCAL_TI_DOMAIN`).
+7. **4.5 Native ELF `.so` (`native_elf`):** pure-Kotlin `ElfStaticParser` inspects ELF header (32/64-bit, LE/BE, `.symtab` stripped check) and scans up to `2 MiB` ASCII bytes per library for dangerous imports (`system`, `execve`, `popen`, `ptrace`, `dlopen`, `dlsym`, `mprotect`, etc.) and suspicious strings (`frida-server`, `TracerPid`, `/proc/self/maps`, `/system/xbin/su`, `ro.kernel.qemu`, etc.).
+8. **4.6 Resources & Assets (`resources_assets`):** emits findings for up to 15 archive/asset anomalies collected in Pass 2.
+9. **4.7 Network Security Config (`network_sec_config`):** parses binary `network_security_config*.xml` via `AxmlManifestParser` and flags `NSC_TRUSTS_USER_CA` (`CWE-295`).
+10. **4.8 Trackers & SDK Fingerprints (`trackers_sdk`):** matches DEX strings against 15 baseline SDK/library prefixes (`DeepRuleset.BASELINE_TRACKERS`, e.g., Firebase Analytics, Crashlytics, AdMob, Meta, AppsFlyer, Adjust, AppMetrica, Sentry, OkHttp, Apache HttpClient, FastJSON). Version detection is explicitly marked heuristic.
+11. **4.9 Backdoor Heuristics & Local Signatures (`backdoor_heuristics`):** evaluates declarative `DeepRuleset.signatures` (`package`, `cert_sha256`, `apk_sha256`, `string`, `domain`, `yara_all_of`; custom JSON import capped at `2 MiB`, no dynamic regex/code execution) and computes the composite **`BD=.../100*`** score below.
+12. **4.10 Permissions & Combos (`permissions_combos`):** cross-checks requested/granted permissions and special-access tags (`ACCESSIBILITY`, `OVERLAY`, `DEVICE_ADMIN`). System packages are tagged informational (`privileges != backdoor`).
+13. **Section 5 — Cache / Private Data (`cache_private_data`):** always `UNAVAILABLE_NO_ROOT` (installed apps) or `UNAVAILABLE_SAF_ONLY` (SAF APK). No mock cache contents are ever generated.
+
+#### How `BD=.../100*` (Backdoor Suspicion Score) Is Calculated
+
+`BD` (`DeepAppReport.backdoorScore`, displayed in `DeepAnalysisScreen.kt:254` as `BD=<score>/100*` and exported as `"backdoorSuspicionScore"`) is a **heuristic composite indicator** (`0..100`), **not** a malware verdict or probability. The asterisk (`*`) explicitly reminds reviewers that the score is heuristic and must be triaged alongside `coverage`, `isPackedOrObfuscated`, and `fpCaveat` `[КОД]` `DeepAppAnalysisEngine.kt:615-626,891-939`.
+
+- **System app rule:** if `candidate.isSystem == true`, `buildCompositeBackdoorIndicators()` returns an empty list (`BD=0/100*`) — privileged OS packages are never auto-flagged as backdoors.
+- **Formula:** `backdoorScore = backdoorIndicators.sumOf { it.weight }.coerceIn(0, 100)`.
+- **UI highlight threshold:** rendered in error color when `backdoorScore >= 40` (`DeepAnalysisScreen.kt:254`).
+- **Indicator weights (9 rules, raw max sum `197`, clamped to `100`):**
+
+| Rule ID | Condition | Weight | Confidence | Common FP Caveat |
+|---|---|---:|---|---|
+| `BD_HIDDEN_A11Y` | No launcher icon + `ACCESSIBILITY` | `+28` | `heuristic (high)` | Assistive plugins / corporate tools |
+| `BD_EMBEDDED_DCL` | `EMBEDDED_CODE` or `NESTED_NON_ROOT_DEX` + `DexClassLoader` | `+26` | `heuristic (high)` | Legitimate plugin containers |
+| `BD_DCL_REFLECT_EXEC` | `DexClassLoader` + Reflection + `Runtime.exec` | `+25` | `heuristic (high)` | Complex RASP / packer frameworks |
+| `BD_ADMIN_SIDELOAD` | `DEVICE_ADMIN` + non-store/non-system installer | `+22` | `heuristic (high)` | Enterprise MDM installed outside stores |
+| `BD_OVERLAY_A11Y` | `OVERLAY` + `ACCESSIBILITY` | `+22` | `heuristic (high)` | Automation / macro tools |
+| `BD_A11Y_NET` | `ACCESSIBILITY` + `INTERNET` | `+20` | `heuristic (medium)` | Cloud-synced password managers |
+| `BD_DROPPER_INSTALL` | `REQUEST_INSTALL_PACKAGES` + `INTERNET` + sideloaded | `+20` | `heuristic (medium)` | Alternative app stores |
+| `BD_SMS_NET` | Any `SMS` permission + `INTERNET` | `+18` | `heuristic (medium)` | Messengers / banking OTP apps |
+| `BD_EVASION_ENCRYPTED` | `DEX_ANTI_ANALYSIS` + `HIGH_ENTROPY_BLOB` | `+16` | `heuristic (medium)` | DRM / games / banking RASP SDKs |
+
+- **Note on `sideloaded` inside `BD`:** `candidate.installerSource !in setOf("com.android.vending", "com.sec.android.app.samsungapps", "SYSTEM")`.
+- **Note on independence from main score:** `BD=.../100*` is strictly per-APK inside Deep App Analysis and does **not** alter the main device scanner score (`RiskScoringEngine`, `0–100`, `CAP 59/45`). Individual `DeepFinding` entries (`MAN_*`, `CERT_*`, `SECRET_*`, `LOCAL_TI_DOMAIN`, `NATIVE_*`, `NSC_*`) are reported alongside `BD` and do **not** add directly to `BD` unless they trigger one of the 9 composite indicators above.
 
 ---
 
