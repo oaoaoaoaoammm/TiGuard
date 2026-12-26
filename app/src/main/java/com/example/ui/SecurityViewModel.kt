@@ -257,7 +257,13 @@ class SecurityViewModel(
                     // immediately displays the real last scan score without jumping (e.g. 45 -> 96 -> 45).
                     if (!auditInFlight.get() && restoredReportId != latest.id) {
                         restoredReportId = latest.id
-                        val detail = runCatching { repository.loadReportDetail(latest) }.getOrNull()
+                        val detail = try {
+                            repository.loadReportDetail(latest)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            null
+                        }
                         if (detail != null && !auditInFlight.get() && restoredReportId == latest.id) {
                             _uiState.update { current ->
                                 if (current.allChecks.isNotEmpty() && current.lastScanTimestamp == latest.timestamp && current.scoreBreakdown.totalScore == latest.totalScore) {
@@ -525,7 +531,6 @@ class SecurityViewModel(
 
     fun cancelAudit() {
         auditJob?.cancel()
-        auditJob = null
     }
 
     fun runFullAudit() {
@@ -535,7 +540,7 @@ class SecurityViewModel(
         val enabledIds = _uiState.value.enabledModules
         val startNs = System.nanoTime()
 
-        auditJob = viewModelScope.launch {
+        val newJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isScanning = true,
@@ -612,6 +617,7 @@ class SecurityViewModel(
                 _uiState.update { it.copy(isScanning = false) }
             }
         }
+        auditJob = newJob
     }
 
     fun syncCveDatabaseOnline() {

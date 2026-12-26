@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.data.local.CveAdvisoryEntity
 import com.example.data.local.SecurityDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -39,26 +40,34 @@ class CveSyncManager(private val dao: SecurityDao) {
     }
 
     suspend fun syncFromCisaKev(): Result<SyncResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val payloadBytes = fetchWithBackoff(CISA_KEV_URL, MAX_ATTEMPTS)
             val digest = sha256Short(payloadBytes)
             val payload = String(payloadBytes, Charsets.UTF_8)
             val parsed = parseCisaKevJson(payload)
             if (parsed.isEmpty()) error("Feed contained no valid Android/Qualcomm/Samsung advisories")
             dao.upsertAdvisories(parsed)
-            SyncResult(importedCount = parsed.size, source = "CISA_KEV_HTTPS", sha256Short = digest)
+            Result.success(SyncResult(importedCount = parsed.size, source = "CISA_KEV_HTTPS", sha256Short = digest))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
     suspend fun importFromLocalJson(stream: InputStream): Result<SyncResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val bytes = readBoundedBytes(stream, MAX_BYTES)
             val digest = sha256Short(bytes)
             val text = String(bytes, Charsets.UTF_8)
             val parsed = parseCisaKevJson(text)
             if (parsed.isEmpty()) error("No Android/Qualcomm/Samsung advisories found in file")
             dao.upsertAdvisories(parsed)
-            SyncResult(importedCount = parsed.size, source = "LOCAL_JSON", sha256Short = digest)
+            Result.success(SyncResult(importedCount = parsed.size, source = "LOCAL_JSON", sha256Short = digest))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -67,6 +76,8 @@ class CveSyncManager(private val dao: SecurityDao) {
         for (attempt in 1..attempts) {
             try {
                 return fetchFollowingAllowlistedRedirects(initialUrlStr, maxRedirects = 3)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 lastErr = t
                 if (attempt < attempts) {

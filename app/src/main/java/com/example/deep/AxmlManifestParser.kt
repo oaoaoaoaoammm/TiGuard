@@ -84,8 +84,9 @@ object AxmlManifestParser {
         fun flushComponent() {
             val type = activeCompType ?: return
             val hasFilters = activeFilters.isNotEmpty()
+            val rawExported = activeExportedRaw
             val exportedStr = when {
-                activeExportedRaw != null -> activeExportedRaw!!
+                rawExported != null -> rawExported
                 hasFilters && targetSdk < 31 -> "implicit-true"
                 hasFilters -> "unspecified(filters)"
                 else -> "false"
@@ -337,15 +338,17 @@ object AxmlManifestParser {
             val type = buf.getShort(offset).toInt() and 0xFFFF
             val headerSize = buf.getShort(offset + 2).toInt() and 0xFFFF
             val chunkSize = buf.getInt(offset + 4)
-            if (chunkSize < 8 || offset + chunkSize > bytes.size) break
+            val chunkEndLong = offset.toLong() + chunkSize.toLong()
+            if (chunkSize < 8 || chunkEndLong > bytes.size.toLong()) break
 
             when (type) {
                 CHUNK_STRING_POOL -> {
                     strings = parseStringPool(bytes, offset, chunkSize)
                 }
                 CHUNK_START_TAG -> {
-                    if (offset + headerSize + 20 <= bytes.size) {
-                        val extOffset = offset + headerSize
+                    val extOffsetLong = offset.toLong() + headerSize.toLong()
+                    if (extOffsetLong + 20L <= chunkEndLong && extOffsetLong + 20L <= bytes.size.toLong()) {
+                        val extOffset = extOffsetLong.toInt()
                         val nameIdx = buf.getInt(extOffset + 4)
                         val attrSize = (buf.getShort(extOffset + 10).toInt() and 0xFFFF).coerceAtLeast(20)
                         val attrCount = (buf.getShort(extOffset + 12).toInt() and 0xFFFF).coerceAtMost(64)
@@ -353,7 +356,7 @@ object AxmlManifestParser {
                         val attrs = linkedMapOf<String, String>()
                         var aOff = extOffset + 20
                         for (i in 0 until attrCount) {
-                            if (aOff + 20 > offset + chunkSize) break
+                            if (aOff.toLong() + 20L > chunkEndLong) break
                             val attrNameIdx = buf.getInt(aOff + 4)
                             val rawValIdx = buf.getInt(aOff + 8)
                             val valType = buf.get(aOff + 15).toInt() and 0xFF
@@ -397,18 +400,23 @@ object AxmlManifestParser {
         val stringsStart = buf.getInt(poolOffset + 20)
         val isUtf8 = (flags and (1 shl 8)) != 0
         val offsetsBase = poolOffset + 28
-        val dataBase = poolOffset + stringsStart
-        if (dataBase >= poolOffset + poolSize) return emptyList()
+        val poolEndLong = poolOffset.toLong() + poolSize.toLong()
+        val dataBaseLong = poolOffset.toLong() + stringsStart.toLong()
+        if (stringsStart < 0 || dataBaseLong < poolOffset.toLong() || dataBaseLong >= poolEndLong) return emptyList()
+        val dataBase = dataBaseLong.toInt()
+        val poolEnd = poolEndLong.coerceAtMost(bytes.size.toLong()).toInt()
 
         val result = ArrayList<String>(stringCount)
         for (i in 0 until stringCount) {
-            if (offsetsBase + i * 4 + 4 > poolOffset + poolSize) break
-            val rel = buf.getInt(offsetsBase + i * 4)
-            val sPos = dataBase + rel
-            if (sPos < dataBase || sPos >= poolOffset + poolSize) {
+            val offEntryLong = offsetsBase.toLong() + i.toLong() * 4L
+            if (offEntryLong + 4L > poolEndLong) break
+            val rel = buf.getInt(offEntryLong.toInt())
+            val sPosLong = dataBaseLong + rel.toLong()
+            if (rel < 0 || sPosLong < dataBaseLong || sPosLong >= poolEnd.toLong()) {
                 result.add("")
                 continue
             }
+            val sPos = sPosLong.toInt()
             val s = if (isUtf8) readUtf8String(bytes, sPos, poolOffset + poolSize)
             else readUtf16String(bytes, sPos, poolOffset + poolSize)
             result.add(s)

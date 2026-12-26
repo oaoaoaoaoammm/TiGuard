@@ -74,9 +74,9 @@ object DexStaticParser {
         val shortClassNames = StringBuilder()
 
         for (i in 0 until maxToRead) {
-            val idPos = stringIdsOff + i * 4
-            if (idPos < 0 || idPos + 4 > bytes.size) break
-            val dataOff = buf.getInt(idPos)
+            val idPosLong = stringIdsOff.toLong() + i.toLong() * 4L
+            if (idPosLong < 0L || idPosLong + 4L > bytes.size.toLong()) break
+            val dataOff = buf.getInt(idPosLong.toInt())
             if (dataOff <= 0 || dataOff >= bytes.size) continue
             val s = readMutf8String(bytes, dataOff, maxLen = 512)
             if (s.isEmpty()) continue

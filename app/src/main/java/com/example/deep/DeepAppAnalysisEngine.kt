@@ -116,9 +116,11 @@ class DeepAppAnalysisEngine(
         fun nextId(prefix: String) = "${prefix}_${findingSeq++}"
 
         // Pass 1: SHA-256 of APK + APK Signing Block magic check (v2/v3/v4 heuristic)
-        val (apkSha256, hasApkSigBlockV2) = runCatching {
+        val (apkSha256, hasApkSigBlockV2) = try {
             streamProvider().use { inp -> computeSha256AndSigBlock(inp) }
-        }.getOrElse { ex ->
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Throwable) {
             return buildUnreadableReport(candidate, "Stream read error: ${ex.javaClass.simpleName}")
         }
 
@@ -162,6 +164,9 @@ class DeepAppAnalysisEngine(
                         val name = entry.name.orEmpty()
                         seenEntries.add(name)
                         if (entry.isDirectory) continue
+                        if (name.indexOf('\u0000') >= 0) {
+                            assetAnomalies.add("NULL_BYTE_PATH: ${name.replace('\u0000', '?')}")
+                        }
                         if (name.contains("../") || name.startsWith("/")) {
                             assetAnomalies.add("PATH_TRAVERSAL: $name")
                         }

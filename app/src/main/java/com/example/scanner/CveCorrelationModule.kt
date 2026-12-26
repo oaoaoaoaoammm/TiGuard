@@ -36,7 +36,7 @@ class CveCorrelationModule(
     override val estimatedBudgetMs: Long = 1500L
     override val dispatcher: CoroutineDispatcher = Dispatchers.IO
 
-    override suspend fun run(scanContext: ScanContext): ModuleResult {
+    override suspend fun run(context: ScanContext): ModuleResult {
         val startNs = System.nanoTime()
         syncManager.ensureBaselineSeeded()
         val advisories = dao.getAllAdvisories()

@@ -59,7 +59,7 @@ object ElfStaticParser {
         // Sample up to 2 MB of ASCII bytes for safe symbol/string matching
         val scanLen = minOf(bytes.size, 2 * 1024 * 1024)
         val asciiText = String(bytes, 0, scanLen, Charsets.ISO_8859_1)
-        val hasSymtab = asciiText.contains(".symtab") || shCount == 0
+        val hasSymtab = asciiText.contains(".symtab")
         val isStripped = !hasSymtab || shCount == 0
 
         val hasJniOnLoad = asciiText.contains("JNI_OnLoad")

@@ -204,7 +204,8 @@ class CryptoAuditModule(private val context: Context) : ScanModule {
             }
 
             val factory = SecretKeyFactory.getInstance(secretKey.algorithm, "AndroidKeyStore")
-            val info = factory.getKeySpec(secretKey, KeyInfo::class.java) as KeyInfo
+            val info = factory.getKeySpec(secretKey, KeyInfo::class.java) as? KeyInfo
+                ?: error("AndroidKeyStore returned non-KeyInfo spec")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 level = when (info.securityLevel) {
                     KeyProperties.SECURITY_LEVEL_STRONGBOX -> "STRONGBOX"

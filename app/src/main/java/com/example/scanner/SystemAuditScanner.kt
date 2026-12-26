@@ -68,10 +68,10 @@ class SystemAuditScanner(private val context: Context) : ScanModule {
     @Volatile
     private var cachedKeystoreItem: AuditCheckItem? = null
 
-    override suspend fun run(scanContext: ScanContext): ModuleResult {
+    override suspend fun run(context: ScanContext): ModuleResult {
         val startNs = System.nanoTime()
         val identity = inspectDeviceIdentity()
-        val items = scanForMode(scanContext.mode, identity)
+        val items = scanForMode(context.mode, identity)
         return ModuleResult(
             moduleId = id,
             items = items,
@@ -644,7 +644,9 @@ class SystemAuditScanner(private val context: Context) : ScanModule {
         val bootProp = readSystemProperty("ro.boot.selinux").lowercase(Locale.US)
         val enforceFile = runCatching {
             val f = File("/sys/fs/selinux/enforce")
-            if (f.exists() && f.canRead()) f.readText().trim() else null
+            if (f.exists() && f.canRead()) {
+                f.bufferedReader().use { it.readLine()?.take(16)?.trim() }
+            } else null
         }.getOrNull()
 
         val (status, value, detail, confidence) = when {

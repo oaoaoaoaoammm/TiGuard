@@ -36,9 +36,9 @@ class ApkSelfIntegrityModule(private val context: Context) : ScanModule {
     override val estimatedBudgetMs: Long = 3000L
     override val dispatcher: CoroutineDispatcher = Dispatchers.IO
 
-    override suspend fun run(scanContext: ScanContext): ModuleResult {
+    override suspend fun run(context: ScanContext): ModuleResult {
         val startNs = System.nanoTime()
-        val appInfo = context.applicationInfo
+        val appInfo = this.context.applicationInfo
         val sourcePath = appInfo.sourceDir
         val apkFile = if (!sourcePath.isNullOrBlank()) File(sourcePath) else null
         val report = if (apkFile != null && apkFile.exists() && apkFile.canRead()) {

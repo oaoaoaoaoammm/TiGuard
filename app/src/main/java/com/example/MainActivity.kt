@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.os.StrictMode
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,6 +42,23 @@ import com.example.util.LauncherIconManager
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectActivityLeaks()
+                    .penaltyLog()
+                    .build()
+            )
+        }
         enableEdgeToEdge()
 
         // Tapjacking / overlay defense on root window
@@ -137,7 +157,9 @@ class MainActivity : ComponentActivity() {
                     return@LaunchedEffect
                 }
                 viewModel.consumePendingIconSwitch()
-                val result = LauncherIconManager.applyIconForDarkTheme(appCtx, targetDark)
+                val result = withContext(Dispatchers.IO) {
+                    LauncherIconManager.applyIconForDarkTheme(appCtx, targetDark)
+                }
                 if (result != IconSwitchResult.NO_CHANGE) {
                     viewModel.notifyIconSwitchResult(result)
                 }

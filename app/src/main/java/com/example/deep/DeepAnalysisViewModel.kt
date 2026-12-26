@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 data class DeepAnalysisUiState(
     val isLoadingApps: Boolean = false,
@@ -60,9 +62,13 @@ class DeepAnalysisViewModel(
     fun refreshCandidates() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingApps = true) }
-            val apps = runCatching {
+            val apps = try {
                 withContext(Dispatchers.IO) { DeepAppCatalog.loadVisibleApps(appContext) }
-            }.getOrDefault(emptyList())
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                emptyList()
+            }
             _uiState.update { it.copy(isLoadingApps = false, candidates = apps) }
         }
     }
@@ -213,13 +219,17 @@ class DeepAnalysisViewModel(
 
     fun importRulesetUri(uri: Uri) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
+            val res = try {
+                withContext(Dispatchers.IO) {
                     val raw = appContext.contentResolver.openInputStream(uri)?.use { inp ->
-                        inp.readBytes().toString(Charsets.UTF_8)
+                        readBoundedUtf8(inp, MAX_RULESET_BYTES)
                     } ?: error("Cannot open JSON ruleset")
-                    DeepRuleset.parseCustomRulesetJson(raw).getOrThrow()
+                    DeepRuleset.parseCustomRulesetJson(raw)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
             res.onSuccess { rs ->
                 activeRuleset = rs
@@ -239,8 +249,8 @@ class DeepAnalysisViewModel(
 
     fun exportReportToUri(uri: Uri, report: DeepAppReport, asHtml: Boolean, includeRawSecrets: Boolean) {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
+            val ok = try {
+                withContext(Dispatchers.IO) {
                     val payload = if (asHtml) {
                         DeepReportExporter.toHtml(report, includeRawSecrets)
                     } else {
@@ -249,7 +259,12 @@ class DeepAnalysisViewModel(
                     appContext.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(payload.toByteArray(Charsets.UTF_8))
                     } ?: error("Cannot write output stream")
-                }.isSuccess
+                    true
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                false
             }
             _uiState.update {
                 it.copy(
@@ -259,6 +274,24 @@ class DeepAnalysisViewModel(
                 )
             }
         }
+    }
+
+    private fun readBoundedUtf8(stream: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n <= 0) break
+            total += n
+            require(total <= maxBytes) { "Ruleset exceeds ${maxBytes / (1024 * 1024)} MB limit" }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    companion object {
+        private const val MAX_RULESET_BYTES = 2 * 1024 * 1024
     }
 
     private fun queryDisplayMeta(uri: Uri): Pair<String, Long> {
