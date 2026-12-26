@@ -1,0 +1,6 @@
+{
+  "name": "Ti Guard",
+  "description": "Local security audit, network DNS/VPN radar, and Samsung Knox/Auto Blocker hardening checklist for Galaxy S25 Ultra with RU/EN switch.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

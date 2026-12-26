@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Exact symmetrical Google Finance-style shield matching light/dark foregrounds with evenOdd carved checkmark -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M39,29 L69,29 Q75,29 75,35 L75,51 C75,64.8 66.2,73.8 54,79 C41.8,73.8 33,64.8 33,51 L33,35 Q33,29 39,29 Z M48.879,61.621 L42.379,55.121 A3.0,3.0 0 0,1 46.621,50.879 L51.0,55.257 L61.379,44.879 A3.0,3.0 0 0,1 65.621,49.121 L53.121,61.621 A3.0,3.0 0 0,1 48.879,61.621 Z" />
+</vector>
