@@ -2,9 +2,12 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in **Ti Guard** (for example: parser crash/DoS, secret redaction bypass, accidental network egress, false-negative provenance bypass, or privilege escalation), please **do not** open a public issue with exploit details.
+No dedicated private security contact email is configured for this repository.
 
-- **Security Contact:** `[НУЖНО РЕШЕНИЕ ПОЛЬЗОВАТЕЛЯ]` *(add a private reporting email, PGP fingerprint, or enable GitHub Private Vulnerability Reporting before publishing this repository).*
+To report a security issue in **Ti Guard** (for example: parser crash/DoS, secret redaction bypass, accidental network egress, false-negative provenance bypass, or privilege escalation):
+
+- Use **GitHub Private Vulnerability Reporting** if enabled on the repository.
+- Otherwise, open an issue in the repository **without** publishing sensitive device data or exploit payloads.
 
 ## Scope Notes
 

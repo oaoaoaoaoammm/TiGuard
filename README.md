@@ -12,7 +12,7 @@ version: 4.0
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF)](gradle/libs.versions.toml)
 [![Compose](https://img.shields.io/badge/Jetpack_Compose-BOM_2026.06.01-4285F4)](gradle/libs.versions.toml)
 [![Version](https://img.shields.io/badge/version-4.0_(4)-137333)](app/build.gradle.kts)
-[![License](https://img.shields.io/badge/license-TBD_by_owner-lightgrey)](#license)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Ti Guard** is a local-only, evidence-first Android security scanner built exclusively for security professionals (pentesters, security researchers, blue team/SOC, forensic analysts, AppSec engineers, and reverse engineers). It is **not** a real-time antivirus, does **not** run background monitoring, and sends **zero** scan data, device identifiers, or telemetry off-device. The sole outbound network call is a manual, user-triggered HTTPS sync of the CISA KEV catalog from `cisa.gov` `[КОД]`.
 
@@ -456,7 +456,7 @@ aapt2 dump badging release/TiGuard-4.0-debug.apk
 
 ## License
 
-`[НУЖНО РЕШЕНИЕ ПОЛЬЗОВАТЕЛЯ]` — No license file has been chosen yet (recommended options: **MIT** or **Apache-2.0**). Do not redistribute under an assumed license until the repository owner adds `LICENSE`.
+Licensed under the [MIT License](LICENSE).
 
 ---
 
@@ -469,4 +469,4 @@ Ti Guard is a local static scanner. It is not a real-time antivirus. It does not
 ## Contributing & Security
 
 - Contributions should include unit/Robolectric tests, keep `src/main` Kotlin compiler warnings at `0`, never add `QUERY_ALL_PACKAGES` or background network calls, and never weaken detection heuristics without documented evidence.
-- Security disclosure policy and owner contact placeholder: see [SECURITY.md](SECURITY.md) (`[НУЖНО РЕШЕНИЕ ПОЛЬЗОВАТЕЛЯ]`).
+- Security disclosure policy (no dedicated email contact configured): see [SECURITY.md](SECURITY.md).

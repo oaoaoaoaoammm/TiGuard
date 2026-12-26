@@ -3,13 +3,12 @@ name: Android CI
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-test-lint:
@@ -31,14 +30,26 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
+      - name: Generate ephemeral debug keystore for CI
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Run unit & Robolectric tests, Lint, and Debug APK
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
 
       - name: Package debug APK & SHA-256
         run: |
           mkdir -p release
-          REF_NAME="${GITHUB_REF_NAME#v}"
-          OUT_APK="release/TiGuard-${REF_NAME}-debug.apk"
+          VER="${GITHUB_REF_NAME#v}"
+          OUT_APK="release/TiGuard-${VER}-debug.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "${OUT_APK}"
           sha256sum "${OUT_APK}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -51,18 +62,3 @@ jobs:
             release/TiGuard-*-debug.apk
             SHA256SUMS.txt
             app/build/reports/lint-results-debug.html
-
-      - name: Create GitHub Release on tag (debug APK)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: "Ti Guard ${{ github.ref_name }} (debug)"
-          files: |
-            release/TiGuard-*-debug.apk
-            SHA256SUMS.txt
-          body: |
-            Ti Guard is a local static Android security scanner for security professionals.
-            It is NOT a real-time antivirus, does NOT send data off-device (except manual CISA KEV sync), and cannot read `/data/data` without root.
-
-            Note: This CI job publishes a **debug APK (`debuggable=true`)** because no release signing secrets are configured in this workflow.
-            Verify checksum: `sha256sum -c SHA256SUMS.txt`.

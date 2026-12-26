@@ -63,5 +63,5 @@ sha256sum -c SHA256SUMS.txt
 
 ## Лицензия и дисклеймер
 
-- Лицензия: `[НУЖНО РЕШЕНИЕ ПОЛЬЗОВАТЕЛЯ]` (рекомендуется MIT или Apache-2.0).
+- Лицензия: [MIT License](LICENSE).
 - Ti Guard is a local static scanner. It is not a real-time antivirus. It does not send data off-device. It cannot read /data/data without root. It does not replace server-side protection of banks/exchanges. Findings are evidence-first with confidence confirmed/heuristic/unavailable.
